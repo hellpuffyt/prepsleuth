@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prepsleuth"
+description = "Names the image preprocessing (resize, crop, color order, mean and std) that produced a model input tensor"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Hellpuff" }]
+keywords = ["computer-vision", "preprocessing", "debugging", "resize", "onnx", "training-serving-skew"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Image Recognition",
+  "Topic :: Software Development :: Debuggers",
+]
+dependencies = ["numpy>=2.0", "opencv-python-headless>=4.11", "pillow>=11"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["mypy==1.19.1", "pytest==9.0.3", "ruff==0.14.10"]
+
+[project.scripts]
+prepsleuth = "prepsleuth.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "prepsleuth.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"tools/*" = ["S"]
+
+[tool.mypy]
+strict = true
+files = ["src/prepsleuth"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
