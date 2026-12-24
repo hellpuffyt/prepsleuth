@@ -45,4 +45,40 @@ Scale and offset are measured for each channel. They get a name if they fit one 
 -1 to 1, -128 to 127, ImageNet with or without std, the Caffe mean, CLIP. Two mistakes are recognised: never
 divided by 255, and divided twice. Anything else is printed as mean and std.
 
-Whole-number tensors are allowed the error of their own rounding, so more recipes can fit them.
+The name says in which color order mean and std were applied. It is marked if the colors that are known
+contradict it. With `CLOSE` the scaling is only "near" its name: pixels divided by 256 and by 255 look alike.
+
+Whole-number and half-precision tensors are allowed the error of their own rounding, so more recipes can fit
+them. Half precision that was stored as `float32` again gets no such allowance and can end as `CLOSE`. Coarse
+whole numbers that were cut off, not rounded, can end as `CLOSE` or `NO MATCH`.
+
+## When CLOSE is allowed
+
+An error of up to 2 gray levels can come from rounding on another processor, in another library version or in
+half precision. It can also be a blur on a dark photo. `CLOSE` is printed only if
+
+- the resized photo has a standard deviation of 12 gray levels or more in at least one color,
+- all recipes in the list give the same pixels, to within 2 levels,
+- the other resize methods fit at least twice as badly.
+
+Otherwise the answer is `NO MATCH`, with a note that some recipes came near. A weak extra step can still hide
+behind `CLOSE`, so it is a strong hint and not a proof. The recipes are listed in a fixed order.
+
+## Common steps that are not tried
+
+All of these end as `NO MATCH`:
+
+- a transparent image put on white or another color, or resized before its transparency is removed
+- crop first by a share, then resize, such as TensorFlow's `central_crop(0.875)`
+- a letterbox that only adds bars and does not enlarge a small image (`scaleup=False` in YOLO code)
+- a color image turned to gray and back to three channels
+- a crop at a corner, five crops, or a random crop
+- shorter side to more than twice the smallest possible size, such as 512 and then a crop of 224
+- two resizes in a row, Pillow's `reducing_gap`, and `thumbnail` on a JPEG
+- blur, sharpening, gamma, mirror, noise, and a second JPEG save
+- the resize code of iOS, Android, FFmpeg, NVIDIA and TensorFlow, apart from the one TensorFlow method above
+
+## Limits of size
+
+Images above 64 megapixels are refused, and so are shapes with one side more than 50 times the other. A
+photo that is almost one flat color, with a single bright spot, can match a wrong recipe.

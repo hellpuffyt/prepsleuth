@@ -81,10 +81,11 @@ prints the versions.
 ## 6. Tests
 
 ```text
-macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   111 passed
-macOS arm64, Python 3.15, the same without PyTorch                                   80 passed, 1 skipped
-macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  78 passed, 1 skipped
-Linux arm64 (container), Python 3.12, the same versions as the first line            80 passed, 1 skipped
+macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   134 passed
+macOS arm64, Python 3.15, the same without PyTorch                                   103 passed, 1 skipped
+macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  101 passed, 1 skipped
+Linux arm64 (container), Python 3.12, the same versions as the first line            103 passed, 1 skipped
+macOS x86-64 build on arm64 (Rosetta), Python 3.12, the same versions                103 passed, 1 skipped
 ```
 
 The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two tests fewer.
@@ -92,7 +93,7 @@ The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two t
 Eleven bugs were put into a copy of the code on purpose. The tests caught ten. The eleventh, a float32
 conversion that NumPy 2 does anyway, changes nothing.
 
-Linux x86-64 and Windows have not been run yet. OpenCV has other fast paths there, so they matter.
+Linux x86-64, real Intel hardware and Windows have not been run yet.
 
 ## 7. A false answer, found by trying to break it
 
@@ -135,7 +136,38 @@ tensors made another way: 8; explained anyway 0
 The fourth tie is one resize method with two crops that give the same pixels. On the rocket and chelsea
 photos: 54 hidden recipes, 0 missed, 18 other tensors, 0 explained.
 
-## 10. Licences
+## 10. An independent review of the first version
+
+A person who did not build it tried to break it. Each problem became a test that failed first.
+
+- **Statistics in the wrong color order were called normal** when one color of the photo was unclear, as in
+  gray photos. The order is now always named, and marked if a known color contradicts it.
+- **`CLOSE` named a wrong recipe on dark photos.** A blur leaves an error that shrinks with the contrast, so
+  on a dark photo it fits under any fixed limit. Rounding does not shrink. `CLOSE` now needs three things: a
+  standard deviation of 12 levels, a list of recipes that give nearly the same pixels, and other methods that
+  fit at least twice as badly.
+- **`CLOSE` blamed the library version when only the processor differed.** The same OpenCV 5.1.0 built for
+  arm64 and for x86-64 (run with Rosetta) gives values one level apart in 8 to 32 % of an `INTER_LINEAR`
+  result of 224x224 or more, and in up to 7 % for `INTER_CUBIC`.
+- **A damaged `.npy` file ended with exit code 1**, which means "no recipe fits". A crash now ends with 3.
+- Also fixed: control characters in file names, a closed pipe, very large images and extreme shapes.
+
+How the limits for `CLOSE` were found: 4 photos at 3 sizes, with their contrast divided by 1, 2, 4, 8 and 16,
+resized to 96x96. 150 tensors for each photo differed only by processor, rounding or torchvision's own
+resize. 450 had an extra step: blur, gamma, shift, JPEG, a second resize, sharpening or mirror.
+
+| Photo | Used for | Rounding cases kept at full contrast | Extra steps named, before and after |
+|---|---|---|---|
+| coffee | the factor 2 | 22 of 22 | 49, 0 |
+| chelsea, astronaut | showed that the factor alone let one wrong name through; the 12 | 44 of 44 | 137, 0 |
+| rocket | not looked at until both limits were set | 19 of 22 | 59, 0 |
+
+The price is that right answers on dark photos, and a few on normal ones, become `NO MATCH`. The rule that
+the list must agree came last, for smooth gradients. With the final code and a smaller set, 360 tensors with
+an extra step got no name. Of 40 rounding cases at full contrast, 39 were answered rightly and 1 got
+`NO MATCH`. At a sixteenth of the contrast 32 of 40 did.
+
+## 11. Licences
 
 | Part | Licence |
 |---|---|

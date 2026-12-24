@@ -13,6 +13,9 @@ exactly this tensor. If several fit, it lists them all. If none fits, it names n
 
 It needs no reference pipeline and does not load your model.
 
+**Status: alpha. It has not been tried on a tensor from a real deployed app yet**, only on tensors that we made
+with Pillow, OpenCV, PyTorch and torchvision.
+
 ## Install
 
 You need Python 3.10 or later. It installs NumPy, Pillow and OpenCV. The package is not on PyPI.
@@ -41,7 +44,7 @@ The first command prints the picture above. The second shows what the model was 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/training-dark.png">
-  <img src="docs/images/training-light.png" width="780" alt="prepsleuth coffee.png training.npy prints: MATCH. Resize: Pillow BILINEAR. Geometry: shorter side to 256, then centre crop, 600x400 to 384x256, crop at (80, 16). Colors: RGB. Scaling: ImageNet mean and std. Layout: channels first.">
+  <img src="docs/images/training-light.png" width="780" alt="prepsleuth coffee.png training.npy prints: MATCH. Resize: Pillow BILINEAR. Geometry: shorter side to 256, then centre crop, 600x400 to 384x256, crop at (80, 16). Colors: RGB. Scaling: ImageNet mean and std in RGB order. Layout: channels first.">
 </picture>
 
 So the app has three bugs: another resize method, no crop, and red and blue swapped.
@@ -64,6 +67,7 @@ For your own model, save its input just before inference:
 | 0 | At least one recipe explains the tensor (`MATCH` or `CLOSE`). |
 | 1 | None does. |
 | 2 | The files cannot be compared: unreadable, not 3 channels, several images, NaN. |
+| 3 | prepsleuth itself failed. Please report it. |
 
 ## How it works
 
@@ -71,10 +75,13 @@ It runs the image through each known crop and resize method. For each result it 
 every channel by least squares, which gives color order, mean and std without guessing them. Then it looks at
 the largest error over all values, in gray levels from 0 to 255:
 
-- **MATCH**: no value is off by more than 0.05. PyTorch's own resizes were off by 0.0082 at most on the
+- **MATCH**: no value is off by more than 0.05, plus what the number type itself rounds away in half precision
+  and integer tensors. PyTorch's own resizes were off by 0.0082 at most on the
   example photo, and the best wrong recipe in the benchmark below by 0.505 or more.
-- **CLOSE**: no value is off by more than 2. Another library or version of the same method can do this. For
-  example, OpenCV 5.1 and 4.13 differ by one gray level in their default resize.
+- **CLOSE**: no value is off by more than 2, and this photo has enough contrast and detail for that to mean
+  something. The same code can round differently on another processor, with another library version, or in half
+  precision. OpenCV's default resize differs by one gray level between 5.1 on arm64 and 5.1 on x86-64, and
+  between 5.1 and 4.13. If several recipes are listed, the first is not the likeliest.
 - **NO MATCH**: anything else. The nearest recipe is not named, because it can be the wrong one.
 
 [docs/recipes.md](docs/recipes.md) lists every step that is tried.
@@ -89,8 +96,8 @@ the largest error over all values, in gray levels from 0 to 255:
     <img src="docs/images/nomatch-light.png" width="695" alt="prepsleuth coffee.png blurred.npy prints: NO MATCH, none of the 918 recipes tried explains this tensor. The nearest is wrong by up to 32.6 of 255 gray levels, too far to name it. Is there another step, such as a blur, a gamma curve or a second JPEG save?">
   </picture>
 
-- **The library versions count.** It uses the Pillow and OpenCV that you installed. For an exact answer,
-  install the versions that your app uses.
+- **The processor and the library versions count.** It uses your processor and the Pillow and OpenCV that you
+  installed. For an exact answer, run it with the versions, and on the kind of processor, that made the tensor.
 - **It reads the JPEG with your Pillow and OpenCV.** Another decoder, for example on a phone or a GPU, can give
   slightly other pixels, and then nothing fits. Use a PNG to take the decoder out of the question.
 - **It does not know the resize code of iOS, Android, FFmpeg or NVIDIA libraries.**
@@ -98,8 +105,13 @@ the largest error over all values, in gray levels from 0 to 255:
   arithmetic.
 - **Mean and std are one of many ways to write the same scaling.** It prints them for pixels divided by 255.
 - **Only 3-channel images, one at a time.** No gray models, video, YUV buffers or CMYK.
-- **A gray or very plain photo says little.** Use a colorful one with fine detail.
+- **It needs a good photo: colorful, with strong contrast and fine detail.** On a gray one it cannot tell the
+  color order. On a dark or smooth one a blur or gamma curve changes so little that it could hide behind
+  rounding, so an answer that would be `CLOSE` becomes `NO MATCH`. That also happens to some right answers.
+- **Transparent images lose their transparency.** The colors are used as stored. An app that puts them on white
+  first gets `NO MATCH`. [docs/recipes.md](docs/recipes.md) lists other common steps that are not tried.
 - **It takes time.** The example takes about 2 seconds on an Apple laptop. A 12-megapixel photo can take a minute.
+  Above 64 megapixels it refuses.
 
 ## Comparison with neighbours
 
@@ -140,9 +152,12 @@ python tools/pytorch_check.py examples/coffee.png
 
 On 24 December 2026, with Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0 and torchvision 0.29.2 on an Apple laptop:
 
-- 27 hidden recipes, one for each resize method: 22 found as the only answer, 5 in a tie, 0 missed.
+- 27 hidden recipes, one for each resize method: 22 found as the only answer, 5 in a tie, 0 missed. The
+  benchmark makes these tensors with prepsleuth's own code, so it shows that recipes can be told apart. It
+  cannot show that a resize is written wrongly.
 - 8 tensors made another way (blur, gamma, mirror, noise and so on): 0 explained.
-- 300 torchvision pipelines (`Resize`, `CenterCrop`, `ToTensor`, `Normalize`) at random sizes: 0 missed.
+- 300 torchvision pipelines (`Resize`, `CenterCrop`, `ToTensor`, `Normalize`) at random sizes: 0 missed. This
+  is the independent check: torchvision makes the tensors.
 
 These are tests on one photo with pipelines that we chose. They do not say how often prepsleuth finds the
 answer in real apps.

@@ -8,4 +8,4 @@ First version.
   into a tensor.
 - Knows the resize methods of Pillow, OpenCV and PyTorch.
 - Lists every recipe that fits when the image cannot tell them apart, and names none when none fits.
-- Reads `.npy` files and raw dumps. `--json` for scripts. Exit codes 0, 1 and 2.
+- Reads `.npy` files and raw dumps. `--json` for scripts. Exit codes 0 to 3.
