@@ -120,6 +120,27 @@ def test_a_photo_without_blue(photo):
     assert result.fits[0].order == "RG?"
 
 
+@pytest.mark.parametrize("level", [0, 9])
+def test_a_photo_of_one_color_explains_nothing(photo, level):
+    """The rounding noise of a resized flat image must not be scaled up until it fits."""
+    assert not sleuth(np.full_like(photo, level), imagenet(cv2.resize(photo, (SIZE, SIZE)))).fits
+
+
+def test_a_photo_without_blue_does_not_explain_a_tensor_with_blue(photo):
+    image = photo.copy()
+    image[:, :, 2] = 9
+    pixels = cv2.resize(image, (SIZE, SIZE))
+    pixels[:, :, 2] = np.random.default_rng(0).integers(0, 255, (SIZE, SIZE))
+    assert not sleuth(image, imagenet(pixels)).fits
+
+
+def test_bars_added_after_scaling(photo):
+    pixels = imagenet(cv2.resize(photo, (96, 64)))
+    (fit,) = sleuth(photo, np.pad(pixels, ((0, 0), (0, 0), (16, 16), (0, 0)))).fits
+    values = [p * c.scale + c.offset for p, c in zip(fit.padding, fit.channels, strict=True)]
+    assert values == pytest.approx([0] * 3, abs=1e-5)
+
+
 def test_a_flat_photo_ties_instead_of_guessing():
     """A plain ramp looks the same after many methods, so many must be listed."""
     ramp = np.tile(np.arange(0, 180, dtype=np.uint8)[None, :, None], (120, 1, 3))
@@ -180,7 +201,7 @@ def one_wrong_pixel(photo):
 def test_steps_outside_the_list_get_no_name(photo, step):
     result = sleuth(photo, imagenet(step(photo)))
     assert not result.fits
-    assert result.nearest_error > 2
+    assert result.nearest_error is None or result.nearest_error > 2
 
 
 @pytest.mark.parametrize(

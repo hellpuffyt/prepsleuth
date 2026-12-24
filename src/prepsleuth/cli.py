@@ -30,8 +30,15 @@ def read_tensor(path: Path, shape: str | None, dtype: str) -> Array:
             return tensor
         sizes = [int(part) for part in shape.split(",")]
         flat = np.fromfile(path, dtype=dtype)
-    except (OSError, ValueError, EOFError) as error:
-        raise InputError(f"{path}: cannot read this tensor: {error}") from None
+    except OSError as error:
+        raise InputError(f"{path}: cannot read this tensor: {error.strerror or error}") from None
+    except (ValueError, EOFError):
+        hint = (
+            "not a .npy file of numbers; for a raw dump use --raw"
+            if shape is None
+            else f"bad shape {shape!r}"
+        )
+        raise InputError(f"{path}: cannot read this tensor: {hint}") from None
     if min(sizes) < 1 or np.prod(sizes, dtype=object) != flat.size:
         raise InputError(f"{path}: holds {flat.size} {dtype} values, which do not fill the shape {shape}")
     return flat.reshape(sizes)
@@ -56,7 +63,10 @@ def _bars(fit: Fit, padding: list[float]) -> str:
     levels = [round(level) for level in padding]
     if max(abs(a - b) for a, b in zip(padding, levels, strict=True)) < 0.1 and len(set(levels)) == 1:
         return f"bars filled with pixel value {levels[0]}"
-    values = [f"{p * (c.scale or 1.0) + c.offset:.3g}" for p, c in zip(padding, fit.channels, strict=True)]
+    values = [
+        f"{round(p * (c.scale or 1.0) + c.offset, 5) + 0.0:.4g}"
+        for p, c in zip(padding, fit.channels, strict=True)
+    ]
     return f"bars filled after scaling, with tensor value {values[0] if len(set(values)) == 1 else values}"
 
 
@@ -78,7 +88,9 @@ def report(result: Result, paint: bool) -> str:
         ]
         error = result.nearest_error
         if error is None or error > 255:
-            lines.append("  and nothing comes near. Is it the same image?")
+            lines.append(
+                "  and nothing comes near. Is it the same image? A mirror or another crop also ends here."
+            )
         else:
             lines.append(
                 f"  The nearest is wrong by up to {error:.1f} of 255 gray levels, too far to name it."

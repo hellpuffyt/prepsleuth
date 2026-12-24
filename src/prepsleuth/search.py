@@ -23,6 +23,7 @@ from .recipes import (
 
 EXACT = 0.05  # gray levels out of 255. The right recipe is off by 0.01 or less, the next best by about 0.5.
 CLOSE = 2.0  # another version of the same library can be one gray level off, which also shifts the fit
+UNEXPLAINED = 0.25  # a fit may leave this share of the variation of a color, about 6 % of its variance
 LEAST_SIDE = 16  # a smaller tensor has too few pixels to tell recipes apart
 
 
@@ -109,8 +110,11 @@ def views(tensor: Array) -> tuple[list[tuple[str, Array]], list[tuple[str, Array
     return normal, broken
 
 
-def _fit(pixels: Array, target: Array) -> tuple[Array, Array, Array]:
-    """Least squares for each tensor channel (row) on each color (column): rms error, scale, offset."""
+def _fit(pixels: Array, target: Array) -> tuple[Array, Array, Array, Array]:
+    """Least squares for each tensor channel (row) on each color (column).
+
+    Returns the rms error in gray levels, the scale, the offset, and the standard deviation of each color.
+    """
     x = pixels.reshape(-1, 3).T.astype(np.float64)
     y = target.reshape(3, -1)
     x_mean, y_mean = x.mean(axis=1), y.mean(axis=1)
@@ -121,8 +125,9 @@ def _fit(pixels: Array, target: Array) -> tuple[Array, Array, Array]:
         scale = cross / power
         left = np.maximum(total - cross * scale, 0.0)
         rms = np.sqrt(left / x.shape[1]) / np.abs(scale)
+        spread = np.sqrt(power / x.shape[1])
         offset = y_mean[:, None] - scale * x_mean
-    return np.where(np.isfinite(rms), rms, np.inf), scale, offset
+    return np.where(np.isfinite(rms), rms, np.inf), scale, offset, spread
 
 
 def _rounding(tensor: Array) -> float:
@@ -173,10 +178,15 @@ class _Search:
         columns: slice,
     ) -> Fit:
         target = view[:, rows, columns]
-        rms, scale, offset = _fit(pixels, target)
+        rms, scale, offset, spread = _fit(pixels, target)
+        # The rounding noise of a flat color, scaled up enough, would fit anything.
+        rms = np.where(rms <= UNEXPLAINED * spread, rms, np.inf)
         channels, worst, typical = [], 0.0, 0.0
         for c in range(3):
-            if np.ptp(target[c]) == 0 and np.ptp(pixels, axis=(0, 1)).min() == 0:
+            if (
+                np.ptp(target[c]) <= 1e-4 * max(1.0, abs(target[c, 0, 0]))
+                and pixels.std(axis=(0, 1)).min() < 0.01
+            ):
                 channels.append(Channel("?", None, float(target[c, 0, 0])))  # a color that is one flat value
                 continue
             best = int(np.argmin(rms[c]))
@@ -215,7 +225,7 @@ class _Search:
                 geometry = next(crop_geometries(w, h, width, height, side), None)
                 if geometry is not None:
                     pixels, _ = geometry.place(RESIZERS[name](image, *geometry.size), width, height)
-                    rms, _, _ = _fit(pixels[::3, ::3], view[:, ::3, ::3])
+                    rms, _, _, _ = _fit(pixels[::3, ::3], view[:, ::3, ::3])
                     ranked.append((float(rms.min(axis=1).max()), side))
             close |= {side for _, side in sorted(ranked)[:3]}
         for side in sorted(close):
