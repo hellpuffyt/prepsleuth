@@ -81,11 +81,11 @@ prints the versions.
 ## 6. Tests
 
 ```text
-macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   134 passed
-macOS arm64, Python 3.15, the same without PyTorch                                   103 passed, 1 skipped
-macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  101 passed, 1 skipped
-Linux arm64 (container), Python 3.12, the same versions as the first line            103 passed, 1 skipped
-macOS x86-64 build on arm64 (Rosetta), Python 3.12, the same versions                103 passed, 1 skipped
+macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   135 passed
+macOS arm64, Python 3.15, the same without PyTorch                                   104 passed, 1 skipped
+macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  102 passed, 1 skipped
+Linux arm64 (container), Python 3.12, the same versions as the first line            104 passed, 1 skipped
+macOS x86-64 build on arm64 (Rosetta), Python 3.12, the same versions                104 passed, 1 skipped
 ```
 
 The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two tests fewer.
@@ -138,7 +138,8 @@ photos: 54 hidden recipes, 0 missed, 18 other tensors, 0 explained.
 
 ## 10. An independent review of the first version
 
-A person who did not build it tried to break it. Each problem became a test that failed first.
+A separate review tried to break the first version. Each problem in the code became a test that fails without
+its fix.
 
 - **Statistics in the wrong color order were called normal** when one color of the photo was unclear, as in
   gray photos. The order is now always named, and marked if a known color contradicts it.

@@ -343,6 +343,14 @@ def test_a_dark_photo_gets_no_wrong_name(photo, step, divisor):
     assert not sleuth(dark, imagenet(step(dark))).fits
 
 
+def test_a_slight_blur_is_not_taken_for_rounding(photo):
+    """The contrast is high enough here, but the other methods do not fit clearly worse."""
+    dim = photo // 3 + 8
+    slight = cv2.resize(cv2.GaussianBlur(dim, (0, 0), 0.4), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
+    result = sleuth(dim, imagenet(slight))
+    assert not result.fits and result.unclear
+
+
 def test_a_smooth_photo_gets_no_list_of_unlike_methods():
     x, y = np.meshgrid(np.linspace(20, 230, 180), np.linspace(0, 1, 120))
     smooth = np.dstack([x, x[:, ::-1], 40 + 150 * y]).astype(np.uint8)
