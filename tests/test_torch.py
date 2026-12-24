@@ -54,4 +54,4 @@ def test_the_usual_torchvision_pipeline(photo, width):
     assert result.exact
     (fit,) = result.fits
     assert (fit.resize, fit.geometry.name) == ("Pillow BILINEAR", "shorter side to 77, then centre crop")
-    assert describe(fit.channels) == ("ImageNet mean and std", False)
+    assert describe(fit.channels) == ("ImageNet mean and std in RGB order", False)

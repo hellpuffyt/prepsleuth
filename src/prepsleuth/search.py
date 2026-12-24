@@ -23,7 +23,11 @@ from .recipes import (
 
 EXACT = 0.05  # gray levels out of 255. The right recipe is off by 0.01 or less, the next best by about 0.5.
 CLOSE = 2.0  # another version of the same library can be one gray level off, which also shifts the fit
+CLEAR = 2.0  # CLOSE counts only if unlike resize methods fit this many times worse, see _is_clear
+CONTRAST = 12.0  # and if the photo has this standard deviation in at least one color, in gray levels
 UNEXPLAINED = 0.25  # a fit may leave this share of the variation of a color, about 6 % of its variance
+LARGEST = 64_000_000  # pixels; 12 million already take a minute and 670 MB
+LONGEST = 50  # a longer shape makes "shorter side to N" build enormous images
 LEAST_SIDE = 16  # a smaller tensor has too few pixels to tell recipes apart
 
 
@@ -60,7 +64,8 @@ class Result:
     dtype: str
     image_size: tuple[int, int]
     exact: bool  # the fits agree to within EXACT, not only to within CLOSE
-    fits: list[Fit]  # every recipe that explains the tensor
+    fits: list[Fit]  # every recipe that explains the tensor, in the order of RESIZERS and not of likelihood
+    unclear: int  # recipes within CLOSE that were dropped, because on this photo that proves nothing
     nearest_error: float | None  # largest error of the best recipe that does not
     tried: int
 
@@ -69,13 +74,16 @@ def read_image(path: Path) -> list[tuple[str, Array]]:
     """The pixels as Pillow gives them, and other readings that differ: EXIF rotation, OpenCV's decoder."""
     try:
         with Image.open(path) as image:
+            if image.width * image.height > LARGEST:
+                limit = LARGEST // 1_000_000
+                raise InputError(f"{path}: larger than {limit} megapixels; try a smaller photo")
             if image.mode not in ("RGB", "RGBA", "L", "LA", "P", "1"):
                 raise InputError(f"{path}: {image.mode} images are not supported, only 8-bit gray and RGB")
             plain = np.asarray(image.convert("RGB"))
             turned = np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
     except InputError:
         raise
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+    except Exception as error:  # a damaged image can raise almost anything
         raise InputError(f"{path}: cannot read this image: {error}") from None
     readings = [("as stored", plain)]
     if turned.shape != plain.shape or not np.array_equal(turned, plain):
@@ -128,6 +136,33 @@ def _fit(pixels: Array, target: Array) -> tuple[Array, Array, Array, Array]:
         spread = np.sqrt(power / x.shape[1])
         offset = y_mean[:, None] - scale * x_mean
     return np.where(np.isfinite(rms), rms, np.inf), scale, offset, spread
+
+
+def _is_clear(fits: list[Fit], first: Fit, images: dict[str, Array], view: Array) -> bool:
+    """Whether fits that are only CLOSE say anything, or this photo would hide an unknown step.
+
+    Rounding adds the same small error to any photo. A blur or another unknown step spoils all resize methods
+    alike, and changes little in a photo without contrast. So the photo needs contrast, all recipes in the
+    list must give nearly the same pixels, and the methods that do not must fit clearly worse.
+    """
+    _, height, width = view.shape
+
+    def pixels(name: str, fit: Fit) -> tuple[Array, tuple[slice, slice]]:
+        left, top, w, h = fit.geometry.box
+        source = images[fit.image_read][top : top + h, left : left + w]
+        resized = source if name == NO_RESIZE else RESIZERS[name](source, *fit.geometry.size)
+        return fit.geometry.place(np.clip(resized.astype(np.float64), 0, 255), width, height)
+
+    ours, (rows, columns) = pixels(first.resize, first)
+
+    def alike(theirs: Array) -> bool:
+        return theirs.shape == ours.shape and bool(np.abs(theirs - ours).max() <= CLOSE)
+
+    if ours.std(axis=(0, 1)).max() < CONTRAST or not all(alike(pixels(f.resize, f)[0]) for f in fits):
+        return False
+    methods = (pixels(name, first)[0] for name in RESIZERS)
+    others = [_fit(p, view[:, rows, columns])[0].min(axis=1).max() for p in methods if not alike(p)]
+    return bool(min(others, default=0.0) >= CLEAR * first.rms_error)
 
 
 def _rounding(tensor: Array) -> float:
@@ -247,6 +282,9 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
         raise InputError("the tensor has NaN or infinite values, so something after the resize went wrong")
     if all(np.ptp(channel) == 0 for channel in normal[0][1]):
         raise InputError("every channel of the tensor is one constant value, so there is nothing to compare")
+    for w, h in ((readings[0][1].shape[1::-1]), normal[0][1].shape[:0:-1]):
+        if max(w, h) > LONGEST * min(w, h):
+            raise InputError(f"{w}x{h}: one side is more than {LONGEST} times as long as the other")
     job = _Search(tensor)
     best: dict[object, Fit] = {}
     for layouts in (normal, broken):
@@ -261,6 +299,15 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
     found = sorted(best.values(), key=lambda fit: fit.max_error)
     exact = bool(found and found[0].max_error <= EXACT)
     fits = [fit for fit in found if fit.max_error <= (EXACT if exact else CLOSE)]
+    nearest_error = found[len(fits)].max_error if len(found) > len(fits) else None
+    unclear = 0
+    if fits and not exact:
+        first = min(fits, key=lambda fit: fit.rms_error)
+        view = dict(normal + broken)[first.layout].astype(np.float64)
+        if not _is_clear(fits, first, dict(readings), view):
+            unclear, nearest_error, fits = len(fits), fits[0].max_error, []
+    methods = [NO_RESIZE, *RESIZERS]
+    fits.sort(key=lambda fit: methods.index(fit.resize))
     h, w = readings[0][1].shape[:2]
     return Result(
         shape=tuple(tensor.shape),
@@ -268,6 +315,7 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
         image_size=(w, h),
         exact=exact,
         fits=fits,
-        nearest_error=found[len(fits)].max_error if len(found) > len(fits) else None,
+        unclear=unclear,
+        nearest_error=nearest_error,
         tried=job.tried,
     )

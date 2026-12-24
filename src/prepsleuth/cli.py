@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import NoReturn
 
 import cv2
 import numpy as np
@@ -26,13 +28,15 @@ def read_tensor(path: Path, shape: str | None, dtype: str) -> Array:
         if shape is None:
             tensor = np.load(path, allow_pickle=False)
             if not isinstance(tensor, np.ndarray):
-                raise InputError(f"{path}: expected one array (.npy), not an .npz archive")
+                raise InputError("expected one array (.npy), not an .npz archive")
             return tensor
         sizes = [int(part) for part in shape.split(",")]
         flat = np.fromfile(path, dtype=dtype)
+    except InputError as error:
+        raise InputError(f"{path}: {error}") from None
     except OSError as error:
         raise InputError(f"{path}: cannot read this tensor: {error.strerror or error}") from None
-    except (ValueError, EOFError):
+    except Exception:  # a damaged header can raise almost anything, for example tokenize.TokenError
         hint = (
             "not a .npy file of numbers; for a raw dump use --raw"
             if shape is None
@@ -72,7 +76,8 @@ def _bars(fit: Fit, padding: list[float]) -> str:
 
 def _colors(order: str) -> str:
     if "?" in order:
-        return "cannot tell: more than one color of this image fits the same tensor channel"
+        text = "cannot tell: some colors of this photo are alike or flat"
+        return text if order == "???" else f"{order}, ? = {text}"
     names = {"R": "red", "G": "green", "B": "blue"}
     return f"{order} (channel 0 is {names[order[0]]})"
 
@@ -87,7 +92,15 @@ def report(result: Result, paint: bool) -> str:
             color("31;1", "NO MATCH") + f"  none of the {result.tried} recipes tried explains this tensor"
         ]
         error = result.nearest_error
-        if error is None or error > 255:
+        if result.unclear:
+            lines.append(
+                f"  {result.unclear} came within {CLOSE:.0f} of 255 gray levels, which proves nothing here:"
+            )
+            lines.append(
+                "  unlike methods come about as near, and an extra step could hide in the difference."
+            )
+            lines.append("  Use a photo with more contrast and fine detail.")
+        elif error is None or error > 255:
             lines.append(
                 "  and nothing comes near. Is it the same image? A mirror or another crop also ends here."
             )
@@ -117,32 +130,42 @@ def report(result: Result, paint: bool) -> str:
         if len(values) > SHOWN:
             lines.append(f"            and {len(values) - SHOWN} more, see --json")
 
-    first = result.fits[0]
+    first = min(result.fits, key=lambda fit: fit.rms_error)
     row("resize", list(dict.fromkeys(fit.resize for fit in result.fits)))
     row("geometry", list(dict.fromkeys(_geometry(fit, result.image_size) for fit in result.fits)))
     if first.padding:
         row("", [_bars(first, first.padding)])
     row("colors", list(dict.fromkeys(_colors(fit.order) for fit in result.fits)))
     text, odd = describe(first.channels, 0.0 if result.exact else CLOSE)
-    row("scaling", [text], odd)
+    row("scaling", [text if result.exact else f"near {text}"], odd)
     row("layout", list(dict.fromkeys(fit.layout for fit in result.fits)), "reshaped" in first.layout)
     if first.image_read != "as stored":
         row("image", list(dict.fromkeys(fit.image_read for fit in result.fits)))
     if not result.exact:
         lines += [
             "",
-            "  Another library or version of the same method can round differently.",
-            f"  This was tried with Pillow {PIL.__version__} and OpenCV {cv2.__version__}.",
-            "  Install the versions that made the tensor for an exact answer.",
+            "  The same code can round differently on another processor, with another library version,",
+            "  or in half precision. The order of this list says nothing about which one is likelier.",
+            f"  Tried with Pillow {PIL.__version__} and OpenCV {cv2.__version__} on {platform.machine()}.",
         ]
     return "\n".join(lines)
 
 
+def _plain(text: object) -> str:
+    """A file name can hold characters that control the terminal."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(text))
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        super().error(_plain(message))
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="prepsleuth",
         description="Find the preprocessing that turned an image into the tensor that a model received.",
-        epilog="Exit code: 0 a recipe explains the tensor, 1 none does, 2 the files cannot be compared.",
+        epilog="Exit code: 0 a recipe explains the tensor, 1 none does, 2 unusable files, 3 a bug.",
     )
     parser.add_argument("image", type=Path, help="the original image file")
     parser.add_argument("tensor", type=Path, help="the input tensor of the model, a .npy file")
@@ -161,10 +184,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = search(read_image(args.image), read_tensor(args.tensor, args.raw, args.dtype))
     except InputError as error:
-        print(f"prepsleuth: {error}", file=sys.stderr)
+        print(f"prepsleuth: {_plain(error)}", file=sys.stderr)
         return 2
     if args.json:
         versions = {"prepsleuth": __version__, "pillow": PIL.__version__, "opencv": cv2.__version__}
+        versions["processor"] = platform.machine()
         fits = [
             {
                 **asdict(fit),
@@ -173,7 +197,11 @@ def main(argv: list[str] | None = None) -> int:
             }
             for fit in result.fits
         ]
-        print(json.dumps({**asdict(result), "fits": fits, "versions": versions}, indent=2))
+        text = json.dumps({**asdict(result), "fits": fits, "versions": versions}, indent=2)
     else:
-        print(report(result, sys.stdout.isatty() and "NO_COLOR" not in os.environ))
+        text = report(result, sys.stdout.isatty() and "NO_COLOR" not in os.environ)
+    try:
+        print(text, flush=True)
+    except BrokenPipeError:  # the reader, for example `head`, has closed the pipe
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0 if result.fits else 1

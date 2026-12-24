@@ -5,7 +5,7 @@ import random
 import cv2
 import numpy as np
 import pytest
-from conftest import imagenet, sleuth
+from conftest import MEAN, STD, imagenet, sleuth
 from PIL import Image
 
 from prepsleuth.scaling import describe
@@ -209,7 +209,14 @@ def test_steps_outside_the_list_get_no_name(photo, step):
 @pytest.mark.parametrize(
     ("mean", "std", "factor", "flip", "words", "odd"),
     [
-        ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225), 1 / 255, False, "ImageNet mean and std", False),
+        (
+            (0.485, 0.456, 0.406),
+            (0.229, 0.224, 0.225),
+            1 / 255,
+            False,
+            "ImageNet mean and std in RGB order",
+            False,
+        ),
         (
             (0.485, 0.456, 0.406),
             (0.229, 0.224, 0.225),
@@ -223,7 +230,7 @@ def test_steps_outside_the_list_get_no_name(photo, step):
             (0.229, 0.224, 0.225),
             1,
             False,
-            "ImageNet mean and std, but the pixels were never divided by 255",
+            "ImageNet mean and std in RGB order, but the pixels were never divided by 255",
             True,
         ),
         ((0, 0, 0), (1, 1, 1), 1 / 255**2, False, "0 to 1, but divided by 255 twice", True),
@@ -234,7 +241,7 @@ def test_steps_outside_the_list_get_no_name(photo, step):
             (1, 1, 1),
             1,
             True,
-            "Caffe mean (123.68, 116.779, 103.939), no std",
+            "Caffe mean (123.68, 116.779, 103.939; no std) in BGR order",
             False,
         ),
     ],
@@ -309,3 +316,40 @@ def test_letterboxes_of_many_sizes(photo):
         result = sleuth(image, (canvas / 255).astype(np.float32))
         assert result.exact, (w, h)
         assert (size, (x, y)) in {(fit.geometry.size, fit.geometry.offset) for fit in result.fits}, (w, h)
+
+
+def test_the_order_of_the_statistics_is_named_on_a_gray_photo(photo):
+    gray = np.repeat(photo[:, :, 1:2], 3, axis=2)
+    pixels = cv2.resize(gray, (SIZE, SIZE)) / 255
+    for mean, std, order in ((MEAN, STD, "RGB"), (MEAN[::-1], STD[::-1], "BGR")):
+        (fit,) = sleuth(gray, ((pixels - mean) / std).astype(np.float32)).fits
+        assert describe(fit.channels) == (f"ImageNet mean and std in {order} order", False)
+
+
+def test_statistics_that_contradict_the_known_colors_are_reported(photo):
+    """The photo has no blue, but red and green show that the tensor is BGR and its statistics are RGB."""
+    image = photo.copy()
+    image[:, :, 2] = 0
+    (fit,) = sleuth(image, imagenet(cv2.resize(image, (SIZE, SIZE))[:, :, ::-1])).fits
+    assert fit.order == "?GR"
+    assert describe(fit.channels) == ("ImageNet mean and std in RGB order on ?GR pixels", True)
+
+
+@pytest.mark.parametrize("divisor", [4, 8, 16, 32])
+@pytest.mark.parametrize("step", [blur, gamma, shifted_crop])
+def test_a_dark_photo_gets_no_wrong_name(photo, step, divisor):
+    """With little contrast, another step can stay within CLOSE of a wrong recipe."""
+    dark = photo // divisor + 8
+    assert not sleuth(dark, imagenet(step(dark))).fits
+
+
+def test_a_smooth_photo_gets_no_list_of_unlike_methods():
+    x, y = np.meshgrid(np.linspace(20, 230, 180), np.linspace(0, 1, 120))
+    smooth = np.dstack([x, x[:, ::-1], 40 + 150 * y]).astype(np.uint8)
+    assert not sleuth(smooth, imagenet(blur(smooth))).fits
+
+
+@pytest.mark.parametrize("shape", [(3, 20000), (20000, 3)])
+def test_extreme_shapes_are_refused(photo, shape):
+    with pytest.raises(InputError, match="times as long"):
+        sleuth(np.zeros((*shape, 3), np.uint8), imagenet(cv2.resize(photo, (SIZE, SIZE))))
