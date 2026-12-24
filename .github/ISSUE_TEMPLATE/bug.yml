@@ -1,0 +1,22 @@
+name: Wrong or missing recipe
+description: prepsleuth named the wrong preprocessing, missed one, or failed
+labels: [bug]
+body:
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of prepsleuth --json
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: The code that made the tensor
+      description: The resize, crop and normalize lines are enough. Add the versions of the libraries.
+    validations:
+      required: true
+  - type: textarea
+    id: image
+    attributes:
+      label: An image that shows it
+      description: Only if you may share it. Many problems also show with examples/coffee.png.
