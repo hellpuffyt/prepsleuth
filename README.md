@@ -1,0 +1,142 @@
+# prepsleuth
+
+Your vision model works in training and gets worse in the app, because the app resizes, crops or normalizes
+the image differently, and nothing tells you which step.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/deployed-dark.png">
+  <img src="docs/images/deployed-light.png" width="550" alt="prepsleuth coffee.png deployed.npy prints: MATCH, one recipe gives every value of this tensor. Resize: OpenCV INTER_LINEAR on uint8. Geometry: stretch to the tensor size, 600x400 to 224x224. Colors: BGR. Scaling, highlighted: ImageNet mean and std in RGB order on BGR pixels. Layout: channels first.">
+</picture>
+
+Give prepsleuth the image and the tensor that the model received. It names the preprocessing that gives
+exactly this tensor. If several fit, it lists them all. If none fits, it names none.
+
+It needs no reference pipeline and does not load your model.
+
+## Install
+
+You need Python 3.10 or later. It installs NumPy, Pillow and OpenCV. The package is not on PyPI.
+
+```sh
+git clone https://github.com/hellpuffyt/prepsleuth.git
+cd prepsleuth
+python3 -m venv .venv
+. .venv/bin/activate
+pip install .
+```
+
+On Windows, activate with `.venv\Scripts\activate`.
+
+## 60-second example
+
+This makes two tensors from one photo, the way a training script and an app might do it:
+
+```sh
+python examples/make_tensors.py
+prepsleuth examples/coffee.png deployed.npy
+prepsleuth examples/coffee.png training.npy
+```
+
+The first command prints the picture above. The second shows what the model was trained on:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/training-dark.png">
+  <img src="docs/images/training-light.png" width="780" alt="prepsleuth coffee.png training.npy prints: MATCH. Resize: Pillow BILINEAR. Geometry: shorter side to 256, then centre crop, 600x400 to 384x256, crop at (80, 16). Colors: RGB. Scaling: ImageNet mean and std. Layout: channels first.">
+</picture>
+
+So the app has three bugs: another resize method, no crop, and red and blue swapped.
+
+For your own model, save its input just before inference:
+
+| Where | How |
+|---|---|
+| Python | `np.save("input.npy", x)`, for PyTorch `np.save("input.npy", x.numpy(force=True))` |
+| C++, Swift, Kotlin | write the raw floats to a file, then `prepsleuth photo.jpg input.bin --raw 1,3,224,224` |
+
+| Option | Meaning |
+|---|---|
+| `--raw SHAPE` | The tensor is a raw dump of this shape, not a `.npy` file. |
+| `--dtype TYPE` | Number type of a raw dump. The default is `float32`. |
+| `--json` | One JSON object with every recipe that fits and the library versions. |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | At least one recipe explains the tensor (`MATCH` or `CLOSE`). |
+| 1 | None does. |
+| 2 | The files cannot be compared: unreadable, not 3 channels, several images, NaN. |
+
+## How it works
+
+It runs the image through each known crop and resize method. For each result it solves the scale and offset of
+every channel by least squares, which gives color order, mean and std without guessing them. Then it looks at
+the largest error over all values, in gray levels from 0 to 255:
+
+- **MATCH**: no value is off by more than 0.05. PyTorch's own resizes were off by 0.011 at most in our check,
+  and the best wrong recipe in the benchmark below by 0.505 or more.
+- **CLOSE**: no value is off by more than 2. Another library or version of the same method can do this. For
+  example, OpenCV 5.1 and 4.13 differ by one gray level in their default resize.
+- **NO MATCH**: anything else. The nearest recipe is not named, because it can be the wrong one.
+
+[docs/recipes.md](docs/recipes.md) lists every step that is tried.
+
+## What it does not do
+
+- **It knows only the steps on its list.** One extra step, such as a blur, a gamma curve, a mirror or a
+  second JPEG save, gives `NO MATCH`, without telling you which step it was:
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nomatch-dark.png">
+    <img src="docs/images/nomatch-light.png" width="695" alt="prepsleuth coffee.png blurred.npy prints: NO MATCH, none of the 648 recipes tried explains this tensor. The nearest is wrong by up to 32.6 of 255 gray levels, too far to name it. Is there another step, such as a blur, a gamma curve or a second JPEG save?">
+  </picture>
+
+- **The library versions count.** It uses the Pillow and OpenCV that you installed. For an exact answer,
+  install the versions that your app uses.
+- **"MATCH" says that a recipe gives this tensor, not that your code runs it.** Other code can do the same
+  arithmetic.
+- **Mean and std are one of many ways to write the same scaling.** It prints them for pixels divided by 255.
+- **Only 3-channel images, one at a time.** No gray models, video, YUV buffers or CMYK.
+- **A gray or very plain photo says little.** Use a colorful one with fine detail.
+- **It takes time.** The example takes about 2 seconds on an Apple laptop, a 12-megapixel photo 30 to 70.
+
+## Comparison with neighbours
+
+Checked on 24 December 2026.
+
+| Tool | What it does | Difference |
+|---|---|---|
+| [ML-EXray](https://github.com/hangqiu/ML-EXray) (2021) | Logs a model on the device and compares it with a reference pipeline, layer by layer. Has checks for channel order, rotation and value range | You need a correct reference and a suspicion to check. It looks at the whole model, prepsleuth only at its input. |
+| [SysNoise](https://arxiv.org/abs/2307.00280) (2023) | Measures how much such differences hurt more than 20 models | It does not say which difference you have. |
+| Comparing both pipelines step by step | Finds any difference, also in steps that prepsleuth does not know | You need to run and stop both. If you can, do that. |
+
+prepsleuth is for the case where one side is closed, compiled, on a phone or in another language.
+
+The problem itself is well documented:
+[a 112x112 model scored differently because OpenCV does not antialias](https://forum.opencv.org/t/anti-aliased-downscaling-in-opencv-for-ml-preprocessing-is-it-possible/17419),
+[PyTorch transforms rebuilt in C++ gave other predictions](https://github.com/opencv/opencv/issues/22134),
+[resizing a tensor is not the same as resizing a PIL image](https://github.com/pytorch/vision/issues/2950).
+
+## Tests
+
+```sh
+pip install -e '.[dev]'
+pytest
+```
+
+The tests make tensors by calling Pillow and OpenCV directly, and check that blurred, mirrored, shifted and
+otherwise changed images get no name. With PyTorch installed, PyTorch checks the methods that prepsleuth
+rewrites. CI is set up for Linux, macOS and Windows.
+
+A small benchmark hides a recipe in a tensor and asks for it back:
+
+```sh
+python tools/benchmark.py examples/coffee.png
+```
+
+On 24 December 2026, with Pillow 13.0.0 and OpenCV 5.1.0 on an Apple laptop: 27 hidden recipes, one for each
+resize method, 22 found as the only answer, 5 in a tie, 0 missed. 8 tensors made another way (blur, gamma, mirror,
+noise and so on), 0 explained. This is one photo, and Pillow and OpenCV make both sides, so it shows that
+recipes can be told apart, not how often your app will use one of them.
+
+## Licence
+
+[MIT](LICENSE). The photo `examples/coffee.png` is by Rachel Michetti, released under CC0, from scikit-image.
