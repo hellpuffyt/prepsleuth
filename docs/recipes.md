@@ -15,6 +15,9 @@ One recipe is one crop, one resize method, one color order, one layout and one s
 | `float bilinear, half_pixel_centers=False` | the default of TensorFlow 1's `resize_bilinear`. Written from its definition and not checked against TensorFlow |
 | `no resize` | only a crop |
 
+`cv2.dnn.blobFromImage` is `INTER_LINEAR` on uint8. With `crop=True`, OpenCV 5.1 rounds
+its scale factor, so it can be reported as `CLOSE`.
+
 torchvision's `Resize` on a uint8 tensor is one gray level away from Pillow for some pixels, so it is reported
 as `CLOSE`.
 
@@ -26,7 +29,7 @@ as `CLOSE`.
 - Centre crop to the shape of the tensor, then resize.
 - Letterbox: the whole image, centred or top left, with bars of one color.
 
-N is found in two steps. Two quick resizers rank all of them, and only the best few are tried with every
+N is found in two steps. Two quick resizers rank all of them, and only the best five of each are tried with every
 method. The right N could be missed there. The answer is then `NO MATCH`, not a wrong name.
 
 ## Colors, layout and reading

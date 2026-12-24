@@ -43,11 +43,12 @@ nearest to antialiased bilinear, which is wrong. **So the nearest recipe is neve
 
 ## 3. PyTorch as an independent judge
 
-The first version took PyTorch's methods to be the same as OpenCV's and Pillow's. PyTorch 2.16.0 disagreed:
+The first version took most of PyTorch's methods to be the same as OpenCV's and Pillow's. Four photos were
+resized with nine modes of PyTorch 2.16.0:
 
-- `nearest` picked other pixels for some sizes, because it multiplies in float32.
+- `nearest` and `nearest-exact` picked other pixels for some sizes, because PyTorch multiplies in float32.
 - `area` was up to 46 levels away from everything. It is a plain mean over whole pixels.
-- The other five modes agreed to within 0.011 levels.
+- The other six modes agreed to within 0.011 levels. `tools/pytorch_check.py` repeats this.
 
 `nearest`, `nearest-exact` and `area` were added. `tests/test_torch.py` keeps PyTorch as the judge.
 
@@ -80,10 +81,10 @@ prints the versions.
 ## 6. Tests
 
 ```text
-macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   102 passed
-macOS arm64, Python 3.15, the same without PyTorch                                   74 passed, 1 skipped
-macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  72 passed, 1 skipped
-Linux arm64 (container), Python 3.12, the same versions as the first line            74 passed, 1 skipped
+macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   111 passed
+macOS arm64, Python 3.15, the same without PyTorch                                   80 passed, 1 skipped
+macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  78 passed, 1 skipped
+Linux arm64 (container), Python 3.12, the same versions as the first line            80 passed, 1 skipped
 ```
 
 The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two tests fewer.
@@ -100,7 +101,22 @@ about a millionth of a level on a flat image, and a scale that is large enough t
 the error must also be small next to the variation of the color itself. The same check stops a photo without
 blue from explaining a tensor that has blue. Three tests hold this.
 
-## 8. Benchmark
+## 8. A missed answer, found with pipelines that we did not write
+
+The first benchmark missed nothing. Then torchvision's own `Resize(256), CenterCrop(224)` on a 640x427 photo
+gave `NO MATCH`. The benchmark had used a photo with even sizes only.
+
+To save time, a quick first pass ranks every N, and it looked at one of up to eight ways to round the crop. When the space
+left over is odd, that crop is one pixel off, and the right N fell to sixth place. At random sizes 9 of 70
+pipelines were missed. Now every rounding is ranked, and the best five N are kept in place of three.
+
+`tools/pytorch_check.py` on four photos (coffee, chelsea, astronaut and rocket from scikit-image 0.25.2), 300
+random sizes each, with three resize methods: 1200 pipelines, 0 missed. `test_crops_of_many_sizes` fails with
+the old code.
+
+A miss is still possible. It shows as `NO MATCH`, not as a wrong name.
+
+## 9. Benchmark
 
 `python tools/benchmark.py examples/coffee.png`, macOS arm64, Python 3.12, Pillow 13.0.0, OpenCV 5.1.0:
 
@@ -116,10 +132,10 @@ largest error of a right recipe 0.0000, smallest of a wrong one 0.505 gray level
 tensors made another way: 8; explained anyway 0
 ```
 
-The fourth tie is one resize method with two crops that give the same pixels.
-The same command with three more photos was not run to the end.
+The fourth tie is one resize method with two crops that give the same pixels. On the rocket and chelsea
+photos: 54 hidden recipes, 0 missed, 18 other tensors, 0 explained.
 
-## 9. Licences
+## 10. Licences
 
 | Part | Licence |
 |---|---|

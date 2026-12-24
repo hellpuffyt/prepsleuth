@@ -71,8 +71,8 @@ It runs the image through each known crop and resize method. For each result it 
 every channel by least squares, which gives color order, mean and std without guessing them. Then it looks at
 the largest error over all values, in gray levels from 0 to 255:
 
-- **MATCH**: no value is off by more than 0.05. PyTorch's own resizes were off by 0.011 at most in our check,
-  and the best wrong recipe in the benchmark below by 0.505 or more.
+- **MATCH**: no value is off by more than 0.05. PyTorch's own resizes were off by 0.0082 at most on the
+  example photo, and the best wrong recipe in the benchmark below by 0.505 or more.
 - **CLOSE**: no value is off by more than 2. Another library or version of the same method can do this. For
   example, OpenCV 5.1 and 4.13 differ by one gray level in their default resize.
 - **NO MATCH**: anything else. The nearest recipe is not named, because it can be the wrong one.
@@ -86,17 +86,20 @@ the largest error over all values, in gray levels from 0 to 255:
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/nomatch-dark.png">
-    <img src="docs/images/nomatch-light.png" width="695" alt="prepsleuth coffee.png blurred.npy prints: NO MATCH, none of the 648 recipes tried explains this tensor. The nearest is wrong by up to 32.6 of 255 gray levels, too far to name it. Is there another step, such as a blur, a gamma curve or a second JPEG save?">
+    <img src="docs/images/nomatch-light.png" width="695" alt="prepsleuth coffee.png blurred.npy prints: NO MATCH, none of the 918 recipes tried explains this tensor. The nearest is wrong by up to 32.6 of 255 gray levels, too far to name it. Is there another step, such as a blur, a gamma curve or a second JPEG save?">
   </picture>
 
 - **The library versions count.** It uses the Pillow and OpenCV that you installed. For an exact answer,
   install the versions that your app uses.
+- **It reads the JPEG with your Pillow and OpenCV.** Another decoder, for example on a phone or a GPU, can give
+  slightly other pixels, and then nothing fits. Use a PNG to take the decoder out of the question.
+- **It does not know the resize code of iOS, Android, FFmpeg or NVIDIA libraries.**
 - **"MATCH" says that a recipe gives this tensor, not that your code runs it.** Other code can do the same
   arithmetic.
 - **Mean and std are one of many ways to write the same scaling.** It prints them for pixels divided by 255.
 - **Only 3-channel images, one at a time.** No gray models, video, YUV buffers or CMYK.
 - **A gray or very plain photo says little.** Use a colorful one with fine detail.
-- **It takes time.** The example takes about 2 seconds on an Apple laptop, a 12-megapixel photo 30 to 70.
+- **It takes time.** The example takes about 2 seconds on an Apple laptop. A 12-megapixel photo can take a minute.
 
 ## Comparison with neighbours
 
@@ -108,7 +111,8 @@ Checked on 24 December 2026.
 | [SysNoise](https://arxiv.org/abs/2307.00280) (2023) | Measures how much such differences hurt more than 20 models | It does not say which difference you have. |
 | Comparing both pipelines step by step | Finds any difference, also in steps that prepsleuth does not know | You need to run and stop both. If you can, do that. |
 
-prepsleuth is for the case where one side is closed, compiled, on a phone or in another language.
+prepsleuth is for the case where one side is compiled, in another language or not yours, but uses the same
+well-known resize methods.
 
 The problem itself is well documented:
 [a 112x112 model scored differently because OpenCV does not antialias](https://forum.opencv.org/t/anti-aliased-downscaling-in-opencv-for-ml-preprocessing-is-it-possible/17419),
@@ -124,18 +128,24 @@ pytest
 
 The tests make tensors by calling Pillow and OpenCV directly, and check that blurred, mirrored, shifted and
 otherwise changed images get no name. With PyTorch installed, PyTorch checks the methods that prepsleuth
-rewrites. CI is set up for Linux, macOS and Windows.
+rewrites, and the usual torchvision pipeline. CI is set up for Linux, macOS and Windows.
 
-A small benchmark hides a recipe in a tensor and asks for it back:
+Two checks can be repeated with the photo in this repository:
 
 ```sh
 python tools/benchmark.py examples/coffee.png
+pip install torch torchvision
+python tools/pytorch_check.py examples/coffee.png
 ```
 
-On 24 December 2026, with Pillow 13.0.0 and OpenCV 5.1.0 on an Apple laptop: 27 hidden recipes, one for each
-resize method, 22 found as the only answer, 5 in a tie, 0 missed. 8 tensors made another way (blur, gamma, mirror,
-noise and so on), 0 explained. This is one photo, and Pillow and OpenCV make both sides, so it shows that
-recipes can be told apart, not how often your app will use one of them.
+On 24 December 2026, with Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0 and torchvision 0.29.2 on an Apple laptop:
+
+- 27 hidden recipes, one for each resize method: 22 found as the only answer, 5 in a tie, 0 missed.
+- 8 tensors made another way (blur, gamma, mirror, noise and so on): 0 explained.
+- 300 torchvision pipelines (`Resize`, `CenterCrop`, `ToTensor`, `Normalize`) at random sizes: 0 missed.
+
+These are tests on one photo with pipelines that we chose. They do not say how often prepsleuth finds the
+answer in real apps.
 
 ## Licence
 
