@@ -1,5 +1,7 @@
 """The tensors are made by calling Pillow and OpenCV here, not with the recipes of the package."""
 
+import random
+
 import cv2
 import numpy as np
 import pytest
@@ -45,7 +47,7 @@ def test_shorter_side_and_centre_crop(photo, side):
     x, y = (w - SIZE) // 2, (side - SIZE) // 2
     result = sleuth(photo, imagenet(pixels[y : y + SIZE, x : x + SIZE]))
     assert result.exact
-    assert {fit.geometry.size for fit in result.fits} == {(w, side)}
+    assert (w, side) in {fit.geometry.size for fit in result.fits}
     assert (-x, -y) in {fit.geometry.offset for fit in result.fits}
 
 
@@ -265,3 +267,45 @@ def test_unknown_mean_and_std_are_measured(photo):
 def test_tensors_that_cannot_be_judged(photo, tensor, message):
     with pytest.raises(InputError, match=message):
         sleuth(photo, tensor)
+
+
+@pytest.mark.parametrize("crop", [False, True])
+@pytest.mark.parametrize("swap", [False, True])
+def test_opencv_blob(photo, crop, swap):
+    """cv2.dnn.blobFromImage does resize, crop, color order and scaling in one call."""
+    bgr = np.ascontiguousarray(photo[:, :, ::-1])
+    blob = cv2.dnn.blobFromImage(bgr, 1 / 255, (70, 64), swapRB=swap, crop=crop)
+    result = sleuth(photo, blob)
+    assert result.exact or crop  # with crop, OpenCV 5.1 rounds its scale factor to float32
+    assert "OpenCV INTER_LINEAR on uint8" in [fit.resize for fit in result.fits]
+    name = "shorter side to 64, then centre crop" if crop else "stretch to the tensor size"
+    assert {(fit.geometry.name, fit.order) for fit in result.fits} == {(name, "RGB" if swap else "BGR")}
+
+
+def test_crops_of_many_sizes(photo):
+    """Odd and even leftovers: the crop can start half a pixel to either side."""
+    pick = random.Random(0)
+    for _ in range(40):
+        w, h, side = pick.randint(70, 180), pick.randint(70, 120), pick.randint(SIZE, 110)
+        image = np.ascontiguousarray(photo[:h, :w])
+        size = (side * w // h, side) if w >= h else (side, side * h // w)
+        x, y = round((size[0] - SIZE) / 2), round((size[1] - SIZE) / 2)
+        result = sleuth(image, imagenet(pillow(image, size)[y : y + SIZE, x : x + SIZE]))
+        assert result.exact, (w, h, side)
+        assert size in {fit.geometry.size for fit in result.fits}, (w, h, side)
+
+
+def test_letterboxes_of_many_sizes(photo):
+    """The usual way of YOLO models: rounded size, bars of 114, half of the bars on each side."""
+    pick = random.Random(0)
+    for _ in range(40):
+        w, h = pick.randint(40, 180), pick.randint(40, 120)
+        image = np.ascontiguousarray(photo[:h, :w])
+        scale = min(96 / w, 96 / h)
+        size = round(w * scale), round(h * scale)
+        x, y = round((96 - size[0]) / 2 - 0.1), round((96 - size[1]) / 2 - 0.1)
+        canvas = np.full((96, 96, 3), 114, np.uint8)
+        canvas[y : y + size[1], x : x + size[0]] = cv2.resize(image, size)
+        result = sleuth(image, (canvas / 255).astype(np.float32))
+        assert result.exact, (w, h)
+        assert (size, (x, y)) in {(fit.geometry.size, fit.geometry.offset) for fit in result.fits}, (w, h)

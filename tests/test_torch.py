@@ -1,7 +1,10 @@
 """PyTorch is the judge here: the package writes these methods itself and must not trust itself."""
 
 import pytest
-from conftest import imagenet, sleuth
+from conftest import MEAN, STD, imagenet, sleuth
+from PIL import Image
+
+from prepsleuth.scaling import describe
 
 torch = pytest.importorskip("torch")
 
@@ -33,3 +36,22 @@ def test_torchvision_on_uint8_is_at_least_close(photo):
     image = torch.from_numpy(photo.copy()).permute(2, 0, 1)
     pixels = v2.functional.resize(image, [64, 64], antialias=True).permute(1, 2, 0).numpy()
     assert "Pillow BILINEAR" in [fit.resize for fit in sleuth(photo, imagenet(pixels)).fits]
+
+
+@pytest.mark.parametrize("width", [180, 173, 131])
+def test_the_usual_torchvision_pipeline(photo, width):
+    transforms = pytest.importorskip("torchvision.transforms")
+    image = photo[:, :width]
+    pipeline = transforms.Compose(
+        [
+            transforms.Resize(77),
+            transforms.CenterCrop(64),
+            transforms.ToTensor(),
+            transforms.Normalize(MEAN.tolist(), STD.tolist()),
+        ]
+    )
+    result = sleuth(image, pipeline(Image.fromarray(image)).numpy())
+    assert result.exact
+    (fit,) = result.fits
+    assert (fit.resize, fit.geometry.name) == ("Pillow BILINEAR", "shorter side to 77, then centre crop")
+    assert describe(fit.channels) == ("ImageNet mean and std", False)

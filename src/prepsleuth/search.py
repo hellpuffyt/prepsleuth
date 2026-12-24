@@ -201,7 +201,7 @@ class _Search:
             limit = EXACT if errors[best] <= EXACT else CLOSE
             letter = "RGB"[best] if sum(error <= limit for error in errors.values()) <= 1 else "?"
             channels.append(Channel(letter, float(scale[c, best]), float(offset[c, best])))
-            worst, typical = max(worst, errors[best]), max(typical, float(rms[c, best]))
+            worst, typical = max(worst, float(errors[best])), max(typical, float(rms[c, best]))
         padding = None
         if target.shape != view.shape:
             outside = np.ones(view.shape[1:], bool)
@@ -222,12 +222,16 @@ class _Search:
         for name in COARSE:
             ranked = []
             for side in shorter_sides(w, h, width, height):
-                geometry = next(crop_geometries(w, h, width, height, side), None)
-                if geometry is not None:
-                    pixels, _ = geometry.place(RESIZERS[name](image, *geometry.size), width, height)
+                errors, resized = [], {}
+                for geometry in crop_geometries(w, h, width, height, side):
+                    if geometry.size not in resized:
+                        resized[geometry.size] = RESIZERS[name](image, *geometry.size)
+                    pixels, _ = geometry.place(resized[geometry.size], width, height)
                     rms, _, _, _ = _fit(pixels[::3, ::3], view[:, ::3, ::3])
-                    ranked.append((float(rms.min(axis=1).max()), side))
-            close |= {side for _, side in sorted(ranked)[:3]}
+                    errors.append(float(rms.min(axis=1).max()))
+                if errors:
+                    ranked.append((min(errors), side))
+            close |= {side for _, side in sorted(ranked)[:5]}
         for side in sorted(close):
             geometries += crop_geometries(w, h, width, height, side)
         return list(self.fits(image, reading, view, layout, dict.fromkeys(geometries), RESIZERS))
@@ -255,7 +259,7 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
         if any(fit.max_error <= CLOSE for fit in best.values()):
             break
     found = sorted(best.values(), key=lambda fit: fit.max_error)
-    exact = bool(found) and found[0].max_error <= EXACT
+    exact = bool(found and found[0].max_error <= EXACT)
     fits = [fit for fit in found if fit.max_error <= (EXACT if exact else CLOSE)]
     h, w = readings[0][1].shape[:2]
     return Result(
