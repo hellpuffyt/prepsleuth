@@ -21,6 +21,10 @@ from .scaling import describe
 from .search import CLOSE, Fit, InputError, Result, read_image, search
 
 SHOWN = 6
+UNCHECKED = [
+    "  All resize methods give nearly the same pixels, so nothing here can check this answer:",
+    "  a slight blur, gamma curve or JPEG save could hide in the difference.",
+]
 
 
 def read_tensor(path: Path, shape: str | None, dtype: str) -> Array:
@@ -74,7 +78,13 @@ def _bars(fit: Fit, padding: list[float]) -> str:
     return f"bars filled after scaling, with tensor value {values[0] if len(set(values)) == 1 else values}"
 
 
+def _repeats(order: str) -> bool:
+    return any(order.count(color) > 1 for color in "RGB")
+
+
 def _colors(order: str) -> str:
+    if _repeats(order):
+        return f"{order}: more than one channel holds the same color"
     if "?" in order:
         text = "cannot tell: some colors of this photo are alike or flat"
         return text if order == "???" else f"{order}, ? = {text}"
@@ -96,9 +106,7 @@ def report(result: Result, paint: bool) -> str:
             lines.append(
                 f"  {result.unclear} came within {CLOSE:.0f} of 255 gray levels, which proves nothing here:"
             )
-            lines.append(
-                "  unlike methods come about as near, and an extra step could hide in the difference."
-            )
+            lines.append("  there is too little contrast or detail, or unlike methods come about as near.")
             lines.append("  Use a photo with more contrast and fine detail.")
         elif error is None or error > 255:
             lines.append(
@@ -114,6 +122,9 @@ def report(result: Result, paint: bool) -> str:
         head = color("32", "MATCH") + "  "
         head += "one recipe gives" if count == 1 else f"{count} recipes give"
         head += " every value of this tensor"
+        head += (
+            "" if result.dtype in ("float32", "float64") else f", to within the rounding of {result.dtype}"
+        )
         head += "" if count == 1 else "; this image cannot tell them apart"
     else:
         head = color("33;1", "CLOSE") + "  no exact match, but "
@@ -135,7 +146,7 @@ def report(result: Result, paint: bool) -> str:
     row("geometry", list(dict.fromkeys(_geometry(fit, result.image_size) for fit in result.fits)))
     if first.padding:
         row("", [_bars(first, first.padding)])
-    row("colors", list(dict.fromkeys(_colors(fit.order) for fit in result.fits)))
+    row("colors", list(dict.fromkeys(_colors(fit.order) for fit in result.fits)), _repeats(first.order))
     text, odd = describe(first.channels, 0.0 if result.exact else CLOSE)
     row("scaling", [text if result.exact else f"near {text}"], odd)
     row("layout", list(dict.fromkeys(fit.layout for fit in result.fits)), "reshaped" in first.layout)
@@ -144,6 +155,7 @@ def report(result: Result, paint: bool) -> str:
     if not result.exact:
         lines += [
             "",
+            *(UNCHECKED if result.unchecked else []),
             "  The same code can round differently on another processor, with another library version,",
             "  or in half precision. The order of this list says nothing about which one is likelier.",
             f"  Tried with Pillow {PIL.__version__} and OpenCV {cv2.__version__} on {platform.machine()}.",

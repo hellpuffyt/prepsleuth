@@ -28,7 +28,8 @@ python3 -m venv .venv
 pip install .
 ```
 
-On Windows, activate with `.venv\Scripts\activate`.
+On Windows, activate with `.venv\Scripts\activate`. OpenCV 5.1.0 has no ready-made package for macOS 14 or older.
+There, `pip install --only-binary opencv-python-headless .` takes the newest version that has one.
 
 ## 60-second example
 
@@ -81,7 +82,9 @@ the largest error over all values, in gray levels from 0 to 255:
 - **CLOSE**: no value is off by more than 2, and this photo has enough contrast and detail for that to mean
   something. The same code can round differently on another processor, with another library version, or in half
   precision. OpenCV's default resize differs by one gray level between 5.1 on arm64 and 5.1 on x86-64, and
-  between 5.1 and 4.13. If several recipes are listed, the first is not the likeliest.
+  between 5.1 and 4.13. If several recipes are listed, the first is not the likeliest. The limits for `CLOSE`
+  come from tests with only four photos. If the photo already has the size of the tensor, there is no resize
+  method to compare with, and the report says that a slight blur or gamma curve could hide.
 - **NO MATCH**: anything else. The nearest recipe is not named, because it can be the wrong one.
 
 [docs/recipes.md](docs/recipes.md) lists every step that is tried.
@@ -111,7 +114,9 @@ the largest error over all values, in gray levels from 0 to 255:
 - **Transparent images lose their transparency.** The colors are used as stored. An app that puts them on white
   first gets `NO MATCH`. [docs/recipes.md](docs/recipes.md) lists other common steps that are not tried.
 - **It takes time.** The example takes about 2 seconds on an Apple laptop. A 12-megapixel photo can take a minute.
-  Above 64 megapixels it refuses.
+  Above 64 megapixels it refuses. A large tensor is slow too, and there is no limit for it: 2048x2048 takes
+  minutes and more than a gigabyte of memory, even with the small example photo.
+- **It reads PNG, JPEG, WebP, BMP, GIF, TIFF and PPM.** Convert other formats, such as HEIC, AVIF or EPS, first.
 
 ## Comparison with neighbours
 

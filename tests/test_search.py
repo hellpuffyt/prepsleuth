@@ -9,7 +9,7 @@ from conftest import MEAN, STD, imagenet, sleuth
 from PIL import Image
 
 from prepsleuth.scaling import describe
-from prepsleuth.search import InputError
+from prepsleuth.search import CLOSE, Channel, InputError
 
 SIZE = 64
 
@@ -361,3 +361,14 @@ def test_a_smooth_photo_gets_no_list_of_unlike_methods():
 def test_extreme_shapes_are_refused(photo, shape):
     with pytest.raises(InputError, match="times as long"):
         sleuth(np.zeros((*shape, 3), np.uint8), imagenet(cv2.resize(photo, (SIZE, SIZE))))
+
+
+def test_unknown_statistics_are_marked_only_when_the_fit_is_not_exact():
+    channels = [Channel(color, 1 / 100, -1.0) for color in "RGB"]
+    assert describe(channels)[1] is False
+    assert describe(channels, CLOSE)[1] is True
+
+
+@pytest.mark.parametrize("sigma", [0.45, 1])
+def test_a_blur_without_a_resize_is_not_explained(photo, sigma):
+    assert not sleuth(photo, imagenet(cv2.GaussianBlur(photo, (0, 0), sigma))).fits

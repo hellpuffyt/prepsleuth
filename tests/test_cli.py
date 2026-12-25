@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 
@@ -129,3 +130,64 @@ def test_close_names_the_causes_and_no_favorite(files, photo, capsys):
     assert "processor" in text
     assert "order of this list says nothing" in text
     assert text.index("INTER_LINEAR on uint8") < text.index("INTER_LINEAR on float32")
+
+
+def test_close_without_a_resize_says_that_nothing_checks_it(files, photo, capsys):
+    np.save(files / "t.npy", imagenet(photo).astype(np.float16).astype(np.float32))
+    assert main([str(files / "photo.png"), str(files / "t.npy")]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith("CLOSE")
+    assert "no resize" in text
+    assert "nothing here can check this answer" in text
+
+
+def test_postscript_is_never_run(files, tmp_path, monkeypatch, capsys):
+    """Pillow finds the format by content, whatever the name, and starts Ghostscript for EPS."""
+    bin_folder = tmp_path / "bin"
+    bin_folder.mkdir()
+    (bin_folder / "gs").write_text(f"#!/bin/sh\necho started >> '{tmp_path}/started'\n")
+    (bin_folder / "gs").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_folder), prepend=os.pathsep)
+    monkeypatch.setattr("PIL.EpsImagePlugin.gs_binary", None)
+    Image.new("RGB", (64, 64)).save(files / "looks.png", format="EPS")
+    assert main([str(files / "looks.png"), str(files / "t.npy")]) == 2
+    assert not (tmp_path / "started").exists()
+    assert "PNG, JPEG" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("format", ["PNG", "JPEG", "WEBP", "BMP", "GIF", "TIFF", "PPM", "MPO"])
+def test_reads_common_formats_and_writes_nothing(files, format):
+    """In a process of its own, because an audit hook cannot be removed."""
+    Image.open(files / "photo.png").save(files / "image", format=format)
+    code = """if True:
+        import os, sys
+        from prepsleuth.cli import main
+        bad = []
+        def hook(event, args):
+            if event == "open" and args[0] != os.devnull:
+                writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT
+                if isinstance(args[2], int) and args[2] & writes:
+                    bad.append(args)
+            elif event.startswith(("subprocess", "os.system", "os.posix_spawn", "os.fork", "socket.connect")):
+                bad.append((event, args))
+        sys.addaudithook(hook)
+        code = main(sys.argv[1:])
+        assert not bad, bad
+        sys.exit(code)
+    """
+    command = [sys.executable, "-B", "-c", code, str(files / "image"), str(files / "t.npy")]
+    done = subprocess.run(command, capture_output=True, text=True)
+    assert done.returncode in (0, 1), done.stderr
+
+
+def test_whole_number_match_is_only_to_within_rounding(files, photo, capsys):
+    np.save(files / "t.npy", cv2.resize(photo, (SIZE, SIZE)))
+    assert main([str(files / "photo.png"), str(files / "t.npy")]) == 0
+    assert "to within the rounding of uint8" in capsys.readouterr().out
+
+
+def test_one_color_in_every_channel_is_marked(files, photo, capsys):
+    red = cv2.resize(photo, (SIZE, SIZE))[:, :, [0, 0, 0]] / 255
+    np.save(files / "t.npy", red.astype(np.float32))
+    assert main([str(files / "photo.png"), str(files / "t.npy")]) == 0
+    assert "RRR: more than one channel holds the same color" in capsys.readouterr().out

@@ -61,6 +61,9 @@ half precision. It can also be a blur on a dark photo. `CLOSE` is printed only i
 - all recipes in the list give the same pixels, to within 2 levels,
 - the other resize methods fit at least twice as badly.
 
+If no other method gives different pixels, the third check is impossible. That is the case when the photo
+already has the size of the tensor. Then `CLOSE` is printed with a warning that nothing checked it.
+
 Otherwise the answer is `NO MATCH`, with a note that some recipes came near. A weak extra step can still hide
 behind `CLOSE`, so it is a strong hint and not a proof. The recipes are listed in a fixed order.
 

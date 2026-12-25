@@ -153,7 +153,9 @@ its fix.
 - **A damaged `.npy` file ended with exit code 1**, which means "no recipe fits". A crash now ends with 3.
 - Also fixed: control characters in file names, a closed pipe, very large images and extreme shapes.
 
-How the limits for `CLOSE` were found: 4 photos at 3 sizes, with their contrast divided by 1, 2, 4, 8 and 16,
+How the limits for `CLOSE` were found. The scripts, the three other photos and the tensors from the x86-64
+build are not in this repository, so these numbers, and the percentages here and in section 4, cannot be
+repeated from it: 4 photos at 3 sizes, with their contrast divided by 1, 2, 4, 8 and 16,
 resized to 96x96. 150 tensors for each photo differed only by processor, rounding or torchvision's own
 resize. 450 had an extra step: blur, gamma, shift, JPEG, a second resize, sharpening or mirror.
 
@@ -168,7 +170,22 @@ the list must agree came last, for smooth gradients. With the final code and a s
 an extra step got no name. Of 40 rounding cases at full contrast, 39 were answered rightly and 1 got
 `NO MATCH`. At a sixteenth of the contrast 32 of 40 did.
 
-## 11. Licences
+## 11. A second review
+
+- **`CLOSE` was impossible for a photo that already has the size of the tensor.** Without a resize there are no
+  unlike methods to compare with, and the code counted that as a failed comparison. A right pipeline with half
+  precision got `NO MATCH`, with a reason that was not true. There were two honest ways out. A refusal with a
+  true reason would still end with exit code 1, "no recipe explains the tensor", and one does, to within 2
+  levels. So the answer is now `CLOSE`, with a warning that nothing checked it. The price, measured by the
+  reviewer on four photos: a blur with sigma 0.3 gets this `CLOSE` on all four, gamma 1.03 on one. A blur with
+  sigma 0.45 and a JPEG save at quality 98 stay `NO MATCH`.
+- **An EPS file with any name made Pillow start Ghostscript.** Only seven common formats are opened now. A test
+  puts a stand-in `gs` on the path and checks that it is not started. Another test watches every file that is
+  opened and every process that is started while each format is read: nothing is written or started.
+- The report now says "to within the rounding" for whole-number and half-precision tensors, marks one color in
+  several channels, and marks unknown statistics if the fit is only `CLOSE`.
+
+## 12. Licences
 
 | Part | Licence |
 |---|---|

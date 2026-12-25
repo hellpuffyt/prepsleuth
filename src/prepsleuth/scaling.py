@@ -53,5 +53,5 @@ def describe(channels: list[Channel], rounding: float = 0.0) -> tuple[str, bool]
     std_text = ", ".join(f"{1 / scale / 255:.4f}" for _, scale, _ in known)
     return (
         f"mean ({mean_text}), std ({std_text}) after dividing by 255; not a set that prepsleuth knows",
-        False,
+        rounding > 0,  # with a loose fit this can also be a gamma curve
     )

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .recipes import (
     COARSE,
@@ -28,6 +28,7 @@ CONTRAST = 12.0  # and if the photo has this standard deviation in at least one 
 UNEXPLAINED = 0.25  # a fit may leave this share of the variation of a color, about 6 % of its variance
 LARGEST = 64_000_000  # pixels; 12 million already take a minute and 670 MB
 LONGEST = 50  # a longer shape makes "shorter side to N" build enormous images
+FORMATS = ("PNG", "JPEG", "WEBP", "BMP", "GIF", "TIFF", "PPM")  # Pillow starts Ghostscript for EPS
 LEAST_SIDE = 16  # a smaller tensor has too few pixels to tell recipes apart
 
 
@@ -66,6 +67,7 @@ class Result:
     exact: bool  # the fits agree to within EXACT, not only to within CLOSE
     fits: list[Fit]  # every recipe that explains the tensor, in the order of RESIZERS and not of likelihood
     unclear: int  # recipes within CLOSE that were dropped, because on this photo that proves nothing
+    unchecked: bool  # CLOSE, and all resize methods give the same pixels, so none could speak against it
     nearest_error: float | None  # largest error of the best recipe that does not
     tried: int
 
@@ -73,7 +75,7 @@ class Result:
 def read_image(path: Path) -> list[tuple[str, Array]]:
     """The pixels as Pillow gives them, and other readings that differ: EXIF rotation, OpenCV's decoder."""
     try:
-        with Image.open(path) as image:
+        with Image.open(path, formats=FORMATS) as image:
             if image.width * image.height > LARGEST:
                 limit = LARGEST // 1_000_000
                 raise InputError(f"{path}: larger than {limit} megapixels; try a smaller photo")
@@ -83,6 +85,9 @@ def read_image(path: Path) -> list[tuple[str, Array]]:
             turned = np.asarray(ImageOps.exif_transpose(image).convert("RGB"))
     except InputError:
         raise
+    except UnidentifiedImageError:
+        known = ", ".join(FORMATS)
+        raise InputError(f"{path}: cannot read this image: not one of {known}, or damaged") from None
     except Exception as error:  # a damaged image can raise almost anything
         raise InputError(f"{path}: cannot read this image: {error}") from None
     readings = [("as stored", plain)]
@@ -138,12 +143,13 @@ def _fit(pixels: Array, target: Array) -> tuple[Array, Array, Array, Array]:
     return np.where(np.isfinite(rms), rms, np.inf), scale, offset, spread
 
 
-def _is_clear(fits: list[Fit], first: Fit, images: dict[str, Array], view: Array) -> bool:
+def _is_clear(fits: list[Fit], first: Fit, images: dict[str, Array], view: Array) -> bool | None:
     """Whether fits that are only CLOSE say anything, or this photo would hide an unknown step.
 
     Rounding adds the same small error to any photo. A blur or another unknown step spoils all resize methods
     alike, and changes little in a photo without contrast. So the photo needs contrast, all recipes in the
-    list must give nearly the same pixels, and the methods that do not must fit clearly worse.
+    list must give nearly the same pixels, and the methods that do not must fit clearly worse. None means that
+    there are no such methods, for example because the photo already has the size of the tensor.
     """
     _, height, width = view.shape
 
@@ -162,7 +168,7 @@ def _is_clear(fits: list[Fit], first: Fit, images: dict[str, Array], view: Array
         return False
     methods = (pixels(name, first)[0] for name in RESIZERS)
     others = [_fit(p, view[:, rows, columns])[0].min(axis=1).max() for p in methods if not alike(p)]
-    return bool(min(others, default=0.0) >= CLEAR * first.rms_error)
+    return bool(min(others) >= CLEAR * first.rms_error) if others else None
 
 
 def _rounding(tensor: Array) -> float:
@@ -301,10 +307,12 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
     fits = [fit for fit in found if fit.max_error <= (EXACT if exact else CLOSE)]
     nearest_error = found[len(fits)].max_error if len(found) > len(fits) else None
     unclear = 0
+    clear: bool | None = True
     if fits and not exact:
         first = min(fits, key=lambda fit: fit.rms_error)
         view = dict(normal + broken)[first.layout].astype(np.float64)
-        if not _is_clear(fits, first, dict(readings), view):
+        clear = _is_clear(fits, first, dict(readings), view)
+        if clear is False:
             unclear, nearest_error, fits = len(fits), fits[0].max_error, []
     methods = [NO_RESIZE, *RESIZERS]
     fits.sort(key=lambda fit: methods.index(fit.resize))
@@ -316,6 +324,7 @@ def search(readings: list[tuple[str, Array]], tensor: Array) -> Result:
         exact=exact,
         fits=fits,
         unclear=unclear,
+        unchecked=clear is None,
         nearest_error=nearest_error,
         tried=job.tried,
     )
