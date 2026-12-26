@@ -114,8 +114,8 @@ the largest error over all values, in gray levels from 0 to 255:
 - **Transparent images lose their transparency.** The colors are used as stored. An app that puts them on white
   first gets `NO MATCH`. [docs/recipes.md](docs/recipes.md) lists other common steps that are not tried.
 - **It takes time.** The example takes about 2 seconds on an Apple laptop. A 12-megapixel photo can take a minute.
-  Above 64 megapixels it refuses. A large tensor is slow too, and there is no limit for it: 2048x2048 takes
-  minutes and more than a gigabyte of memory, even with the small example photo.
+  Above 64 megapixels it refuses. A large tensor is slow too, and there is no limit for it: a tensor
+  of 2048x2048 took 11 minutes of processor time and 4 GB of memory, with the small example photo.
 - **It reads PNG, JPEG, WebP, BMP, GIF, TIFF and PPM.** Convert other formats, such as HEIC, AVIF or EPS, first.
 
 ## Comparison with neighbours

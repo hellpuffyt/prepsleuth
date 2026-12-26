@@ -81,14 +81,15 @@ prints the versions.
 ## 6. Tests
 
 ```text
-macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   135 passed
+macOS arm64, Python 3.12, NumPy 2.5.5, Pillow 13.0.0, OpenCV 5.1.0, PyTorch 2.16.0   150 passed
 macOS arm64, Python 3.15, the same without PyTorch                                   104 passed, 1 skipped
-macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  102 passed, 1 skipped
+macOS arm64, Python 3.10, NumPy 2.0.0, Pillow 11.0.0, OpenCV 4.11.0                  117 passed, 1 skipped
 Linux arm64 (container), Python 3.12, the same versions as the first line            104 passed, 1 skipped
 macOS x86-64 build on arm64 (Rosetta), Python 3.12, the same versions                104 passed, 1 skipped
 ```
 
-The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two tests fewer.
+The lines with 104 were run before the changes of section 11, which added 15 tests. The others were run after
+them. The skipped file needs PyTorch. Pillow 11 has two resize methods fewer, so two tests fewer.
 
 Eleven bugs were put into a copy of the code on purpose. The tests caught ten. The eleventh, a float32
 conversion that NumPy 2 does anyway, changes nothing.
