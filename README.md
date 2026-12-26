@@ -65,7 +65,7 @@ For your own model, save its input just before inference:
 
 | Exit code | Meaning |
 |---|---|
-| 0 | At least one recipe explains the tensor (`MATCH` or `CLOSE`). |
+| 0 | At least one recipe explains the tensor (`MATCH` or `CLOSE`). A `CLOSE` that nothing here can check also gives 0: read the warning, or `unchecked` in `--json`. |
 | 1 | None does. |
 | 2 | The files cannot be compared: unreadable, not 3 channels, several images, NaN. |
 | 3 | prepsleuth itself failed. Please report it. |
